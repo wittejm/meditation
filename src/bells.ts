@@ -8,7 +8,8 @@ type Voice = { when: number; master: GainNode; oscillators: OscillatorNode[] }
 type BellShape = { frequency: number; seconds: number; level: number }
 
 const LOW: BellShape = { frequency: 220, seconds: 14, level: 0.5 }
-const HIGH: BellShape = { frequency: 660, seconds: 8, level: 0.32 }
+// The interval chime's level is its peak, reached with the volume at 1.
+const HIGH: BellShape = { frequency: 660, seconds: 8, level: 0.48 }
 
 // Frequency ratio, relative loudness, and relative ring time of each partial.
 // A struck bowl's overtones are inharmonic, and the upper ones die away first.
@@ -22,6 +23,18 @@ const PARTIALS = [
 let ctx: AudioContext | null = null
 let voices: Voice[] = []
 
+// Every interval chime plays through this bus, so a volume change reaches
+// chimes that are already scheduled or ringing.
+let intervalBus: GainNode | null = null
+let intervalVolume = 0.5
+
+/** Set the interval chime volume, from 0 (silent) to 1 (loudest). */
+export function setIntervalVolume(volume: number): void {
+  intervalVolume = Math.min(1, Math.max(0, volume))
+  // Squared, so equal steps of the slider sound like equal steps of loudness.
+  if (intervalBus) intervalBus.gain.value = intervalVolume ** 2
+}
+
 /** Create or wake the audio context. Call from a tap handler. */
 export function unlockAudio(): void {
   if (!ctx) {
@@ -29,16 +42,19 @@ export function unlockAudio(): void {
     const session = (navigator as { audioSession?: { type: string } }).audioSession
     if (session) session.type = 'playback'
     ctx = new AudioContext()
+    intervalBus = ctx.createGain()
+    intervalBus.connect(ctx.destination)
+    setIntervalVolume(intervalVolume)
   }
   if (ctx.state !== 'running') void ctx.resume().catch(() => {})
 }
 
 function strike(shape: BellShape, delaySeconds: number): void {
-  if (!ctx) return
+  if (!ctx || !intervalBus) return
   const when = ctx.currentTime + Math.max(0, delaySeconds)
   const master = ctx.createGain()
   master.gain.value = shape.level
-  master.connect(ctx.destination)
+  master.connect(shape === HIGH ? intervalBus : ctx.destination)
 
   const oscillators: OscillatorNode[] = []
   for (const partial of PARTIALS) {
@@ -71,6 +87,11 @@ function strike(shape: BellShape, delaySeconds: number): void {
 /** Ring the low bowl now. */
 export function ringLow(): void {
   strike(LOW, 0)
+}
+
+/** Ring the interval chime now. */
+export function ringInterval(): void {
+  strike(HIGH, 0)
 }
 
 /**

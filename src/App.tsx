@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { cancelPendingBells, ringLow, scheduleBells, unlockAudio } from './bells'
+import {
+  cancelPendingBells,
+  ringInterval,
+  ringLow,
+  scheduleBells,
+  setIntervalVolume,
+  unlockAudio,
+} from './bells'
 
 const STORAGE_KEY = 'meditation-timer'
-const DEFAULTS = { durationMin: 15, intervalMin: 3 }
+const DEFAULTS = { durationMin: 15, intervalMin: 3, intervalVolume: 50 }
 
 type Settings = typeof DEFAULTS
 type Status = 'idle' | 'running' | 'paused' | 'done'
@@ -12,9 +19,14 @@ function loadSettings(): Settings {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}')
     const durationMin = Number(saved.durationMin)
     const intervalMin = Number(saved.intervalMin)
+    const intervalVolume = Number(saved.intervalVolume)
     return {
       durationMin: durationMin >= 1 ? durationMin : DEFAULTS.durationMin,
       intervalMin: intervalMin >= 0 && saved.intervalMin != null ? intervalMin : DEFAULTS.intervalMin,
+      intervalVolume:
+        intervalVolume >= 0 && intervalVolume <= 100 && saved.intervalVolume != null
+          ? intervalVolume
+          : DEFAULTS.intervalVolume,
     }
   } catch {
     return DEFAULTS
@@ -39,6 +51,8 @@ export default function App() {
 
   const durationMs = settings.durationMin * 60_000
   const intervalMs = settings.intervalMin * 60_000
+
+  useEffect(() => setIntervalVolume(settings.intervalVolume / 100), [settings.intervalVolume])
 
   const holdScreenAwake = useCallback(async () => {
     try {
@@ -116,12 +130,22 @@ export default function App() {
     releaseScreen()
   }
 
-  const updateSetting = (key: keyof Settings, value: number) => {
-    const next = { ...settings, [key]: value }
+  const save = (next: Settings) => {
     setSettings(next)
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+  }
+
+  const updateSetting = (key: 'durationMin' | 'intervalMin', value: number) => {
+    const next = { ...settings, [key]: value }
+    save(next)
     setRemainingMs(next.durationMin * 60_000)
     setStatus('idle')
+  }
+
+  // Sound the chime when the slider is let go, so the new level can be heard.
+  const previewInterval = () => {
+    unlockAudio()
+    ringInterval()
   }
 
   const primary =
@@ -163,6 +187,20 @@ export default function App() {
           disabled={inSession}
           onChange={(v) => updateSetting('intervalMin', v)}
         />
+        <label className="field volume">
+          <span className="field-label">Interval volume</span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={settings.intervalVolume}
+            onChange={(e) => save({ ...settings, intervalVolume: Number(e.target.value) })}
+            onPointerUp={previewInterval}
+            onKeyUp={(e) => {
+              if (/^(Arrow|Home|End|Page)/.test(e.key)) previewInterval()
+            }}
+          />
+        </label>
       </div>
     </main>
   )

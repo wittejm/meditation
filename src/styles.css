@@ -119,6 +119,19 @@ button:disabled {
   font-size: 0.9rem;
 }
 
+.field.volume {
+  grid-template-columns: auto 1fr;
+}
+
+.volume input {
+  width: 100%;
+  min-width: 8rem;
+  height: 3rem;
+  margin: 0;
+  accent-color: var(--accent);
+  touch-action: pan-y;
+}
+
 .stepper {
   display: flex;
   align-items: center;
